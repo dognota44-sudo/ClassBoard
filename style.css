@@ -221,3 +221,5 @@ main { padding: 24px; max-width: 1200px; margin: 0 auto; }
 .reply-row { display: flex; gap: 8px; align-items: flex-end; }
 .reply-row textarea { flex: 1; }
 .center { text-align: center; }
+
+.chat-link { text-decoration: none; color: #222; }
