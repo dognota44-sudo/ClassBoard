@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassBoard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ================= AUTH SCREEN ================= -->
+  <section id="auth-view" class="view">
+    <div class="auth-card">
+      <h1>📌 ClassBoard</h1>
+      <p class="subtitle">Student profiles & a shared classboard</p>
+
+      <form id="login-form">
+        <h2>Log in</h2>
+        <input type="email" id="login-email" placeholder="Email" required />
+        <input type="password" id="login-password" placeholder="Password" required />
+        <button type="submit" class="btn primary">Log in</button>
+        <p>No account? <a href="#" id="show-signup">Sign up</a></p>
+      </form>
+
+      <form id="signup-form" class="hidden">
+        <h2>Sign up</h2>
+        <input type="text" id="signup-name" placeholder="Full name" required />
+        <input type="email" id="signup-email" placeholder="Email" required />
+        <input type="password" id="signup-password" placeholder="Password (min 6 characters)" minlength="6" required />
+        <button type="submit" class="btn primary">Create account</button>
+        <p>Already have an account? <a href="#" id="show-login">Log in</a></p>
+      </form>
+
+      <p id="auth-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- ================= MAIN APP ================= -->
+  <section id="app-view" class="view hidden">
+    <header class="topbar">
+      <div class="brand">📌 ClassBoard</div>
+      <nav>
+        <button class="tab active" data-tab="board">Classboard</button>
+        <button class="tab" data-tab="profile">My Profile</button>
+        <button class="tab" data-tab="roster">Roster</button>
+      </nav>
+      <div class="user-info">
+        <span id="user-badge"></span>
+        <button id="logout-btn" class="btn small">Log out</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- CLASSBOARD -->
+      <div id="tab-board" class="tab-panel">
+        <div class="composer card">
+          <textarea id="post-text" rows="3" maxlength="500" placeholder="Write a sticky note..."></textarea>
+          <div class="composer-row">
+            <select id="post-type">
+              <option value="note">📝 Sticky note</option>
+            </select>
+            <div id="color-picker" class="color-picker"></div>
+            <button id="post-btn" class="btn primary">Post</button>
+          </div>
+        </div>
+
+        <div id="board" class="board"></div>
+      </div>
+
+      <!-- PROFILE -->
+      <div id="tab-profile" class="tab-panel hidden">
+        <form id="profile-form" class="card profile-form">
+          <h2>My Profile</h2>
+          <label>Full name
+            <input type="text" id="profile-name" required />
+          </label>
+          <label>Favorite subject / class
+            <input type="text" id="profile-subject" maxlength="60" />
+          </label>
+          <label>Bio
+            <textarea id="profile-bio" rows="4" maxlength="300"></textarea>
+          </label>
+          <label>Avatar color
+            <input type="color" id="profile-color" value="#ffd6e7" />
+          </label>
+          <button type="submit" class="btn primary">Save profile</button>
+          <p id="profile-status"></p>
+        </form>
+      </div>
+
+      <!-- ROSTER -->
+      <div id="tab-roster" class="tab-panel hidden">
+        <div id="roster" class="roster"></div>
+      </div>
+    </main>
+
+    <!-- Profile popup -->
+    <div id="modal" class="modal hidden">
+      <div class="modal-card" id="modal-content"></div>
+    </div>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
