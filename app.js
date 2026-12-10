@@ -6,7 +6,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc,
-  deleteDoc, query, orderBy, onSnapshot, serverTimestamp, increment
+  deleteDoc, query, orderBy, onSnapshot, serverTimestamp, increment,
+  arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ================= 🔧 PASTE YOUR EXISTING firebaseConfig HERE =================
@@ -27,20 +28,24 @@ const db = getFirestore(app);
 
 // ================= STATE =================
 const NOTE_COLORS = ["#fff3a3", "#ffd6e7", "#c8f7c5", "#bde0fe", "#ffdfba", "#e0c3fc"];
-const MAX_IMAGE_CHARS = 600000;   // keeps each image under Firestore's 1 MB document limit
+const MAX_IMAGE_CHARS = 600000;    // post and reply images
+const MAX_AVATAR_CHARS = 250000;   // profile picture
+const MAX_BANNER_CHARS = 600000;   // profile banner
 
 let selectedColor = NOTE_COLORS[0];
 let currentUser = null;
 let profile = null;
 let allUsers = [];
 let posts = [];
-let replies = [];                 // replies in the open thread
-let threadPostId = null;          // id of the note whose thread is open
+let replies = [];
+let threadPostId = null;
 let unsubscribers = [];
 let unsubThread = null;
 let pendingName = null;
-let pendingPostImage = "";        // compressed image waiting to be posted
-let pendingReplyImage = "";       // compressed image waiting to be sent as reply
+let pendingPostImage = "";
+let pendingReplyImage = "";
+let draftPhoto = "";               // profile picture being edited
+let draftBanner = "";              // profile banner being edited
 
 // ================= HELPERS =================
 const $ = (id) => document.getElementById(id);
@@ -62,6 +67,7 @@ function formatDate(item) {
 
 const isTeacher = () => profile?.role === "teacher";
 const canDelete = (item) => item.authorId === currentUser?.uid || isTeacher();
+const userById = (id) => allUsers.find((u) => u.id === id);
 
 function showView(name) {
   $("auth-view").classList.toggle("hidden", name !== "auth");
@@ -77,6 +83,53 @@ function cleanupListeners() {
   $("thread-modal").classList.add("hidden");
 }
 
+// Shows the profile picture if there is one, otherwise the initials
+function avatarHTML(user, size = "") {
+  const cls = `avatar ${size}`.trim();
+  if (user?.photo) {
+    return `<img class="${cls}" src="${esc(user.photo)}" alt="" />`;
+  }
+  return `<div class="${cls}" style="background:${esc(user?.avatarColor || "#ddd")}">${esc(initials(user?.name))}</div>`;
+}
+
+// Shows the banner image if there is one, otherwise the avatar color
+function bannerCss(user) {
+  return user?.banner
+    ? `background: center / cover no-repeat url("${user.banner}")`
+    : `background: ${user?.avatarColor || "#ddd"}`;
+}
+
+// Name + avatar + date, used on notes and announcements
+function authorTag(item) {
+  const author = userById(item.authorId) || { name: item.authorName };
+  return `
+    <span class="author">
+      ${avatarHTML(author, "xs")}
+      <span>— ${esc(item.authorName)}<br><small>${formatDate(item)}</small></span>
+    </span>`;
+}
+
+// ================= LIKES =================
+function likeBtn(attr, id, likes = []) {
+  const liked = likes.includes(currentUser?.uid);
+  return `
+    <button class="like-btn ${liked ? "liked" : ""}" data-${attr}="${id}" title="${liked ? "Unlike" : "Like"}">
+      ${liked ? "❤️" : "🤍"} ${likes.length}
+    </button>`;
+}
+
+async function toggleLike(ref, likes = []) {
+  if (!currentUser) return;
+  const uid = currentUser.uid;
+  try {
+    await updateDoc(ref, {
+      likes: likes.includes(uid) ? arrayRemove(uid) : arrayUnion(uid)
+    });
+  } catch (err) {
+    alert("Could not like: " + err.message);
+  }
+}
+
 // ================= IMAGE HELPERS =================
 function loadImage(file) {
   return new Promise((resolve, reject) => {
@@ -88,7 +141,7 @@ function loadImage(file) {
   });
 }
 
-// Shrinks the photo until it fits, returning a JPEG data URL
+// For sticky notes and replies: keeps the full picture, shrinks it to fit
 async function compressImage(file) {
   if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
   const img = await loadImage(file);
@@ -100,11 +153,47 @@ async function compressImage(file) {
     canvas.width = Math.round(img.width * scale);
     canvas.height = Math.round(img.height * scale);
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";                       // avoids black backgrounds on transparent PNGs
+    ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const url = canvas.toDataURL("image/jpeg", quality);
     if (url.length <= MAX_IMAGE_CHARS) return url;
+  }
+  throw new Error("That image is too large. Try a smaller photo.");
+}
+
+// For profile pictures and banners: center-crops to a shape, then shrinks to fit
+async function processImage(file, aspectW, aspectH, maxW, maxChars) {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file.");
+  const img = await loadImage(file);
+  const ratio = aspectW / aspectH;
+
+  let sw = img.width, sh = img.height, sx = 0, sy = 0;
+  if (img.width / img.height > ratio) {
+    sw = img.height * ratio;
+    sx = (img.width - sw) / 2;
+  } else {
+    sh = img.width / ratio;
+    sy = (img.height - sh) / 2;
+  }
+
+  let width = Math.min(maxW, Math.round(sw));
+  let height = Math.round(width / ratio);
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+      const url = canvas.toDataURL("image/jpeg", quality);
+      if (url.length <= maxChars) return url;
+    }
+    width = Math.round(width * 0.8);
+    height = Math.round(height * 0.8);
   }
   throw new Error("That image is too large. Try a smaller photo.");
 }
@@ -208,6 +297,8 @@ onAuthStateChanged(auth, async (user) => {
   unsubscribers.push(onSnapshot(collection(db, "users"), (s) => {
     allUsers = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderRoster();
+    renderBoard();
+    if (threadPostId) renderThread();
   }));
 
   renderColorPicker();
@@ -220,7 +311,9 @@ onAuthStateChanged(auth, async (user) => {
 function updateUserUI() {
   if (!profile) return;
 
-  $("user-badge").textContent = `${profile.name}${isTeacher() ? " (Teacher)" : ""}`;
+  $("user-badge").innerHTML = `
+    ${avatarHTML(profile, "xs")}
+    <span>${esc(profile.name)}${isTeacher() ? " (Teacher)" : ""}</span>`;
 
   const select = $("post-type");
   const previous = select.value || "note";
@@ -237,6 +330,9 @@ function fillProfileForm() {
   $("profile-subject").value = profile.subject || "";
   $("profile-bio").value = profile.bio || "";
   $("profile-color").value = profile.avatarColor || "#ffd6e7";
+  draftPhoto = profile.photo || "";
+  draftBanner = profile.banner || "";
+  renderProfilePreview();
 }
 
 // ================= TABS =================
@@ -326,8 +422,11 @@ function renderAnnouncement(p) {
       ${p.image ? `<img class="note-img" src="${esc(p.image)}" alt="Attached image" />` : ""}
       ${p.text ? `<p>${esc(p.text)}</p>` : ""}
       <div class="note-meta">
-        <span>— ${esc(p.authorName)} · <small>${formatDate(p)}</small></span>
-        ${canDelete(p) ? `<button class="delete-btn" data-delete="${p.id}" title="Delete">🗑️</button>` : ""}
+        ${authorTag(p)}
+        <div class="note-actions">
+          ${likeBtn("like", p.id, p.likes)}
+          ${canDelete(p) ? `<button class="delete-btn" data-delete="${p.id}" title="Delete">🗑️</button>` : ""}
+        </div>
       </div>
     </div>`;
 }
@@ -341,8 +440,9 @@ function renderNote(p) {
       ${p.image ? `<img class="note-img" src="${esc(p.image)}" alt="Attached image" />` : ""}
       ${p.text ? `<p>${esc(p.text)}</p>` : ""}
       <div class="note-meta">
-        <span>— ${esc(p.authorName)}<br><small>${formatDate(p)}</small></span>
+        ${authorTag(p)}
         <div class="note-actions">
+          ${likeBtn("like", p.id, p.likes)}
           <button class="reply-btn" data-open="${p.id}" title="Open thread">💬 ${count}</button>
           ${canDelete(p) ? `<button class="delete-btn" data-delete="${p.id}" title="Delete">🗑️</button>` : ""}
         </div>
@@ -362,7 +462,7 @@ function renderBoard() {
     notes.map(renderNote).join("");
 }
 
-// Board clicks: delete a post, or open a note's thread
+// Board clicks: delete, like, or open a thread
 $("board").addEventListener("click", async (e) => {
   const del = e.target.closest("[data-delete]");
   if (del) {
@@ -372,6 +472,13 @@ $("board").addEventListener("click", async (e) => {
     } catch (err) {
       alert("Could not delete: " + err.message);
     }
+    return;
+  }
+
+  const like = e.target.closest("[data-like]");
+  if (like) {
+    const post = posts.find((p) => p.id === like.dataset.like);
+    if (post) await toggleLike(doc(db, "posts", post.id), post.likes);
     return;
   }
 
@@ -419,6 +526,7 @@ function renderThread() {
     <div class="thread-original" style="background:${esc(post.color)}">
       ${post.image ? `<img class="thread-img" src="${esc(post.image)}" alt="Attached image" />` : ""}
       ${post.text ? `<p>${esc(post.text)}</p>` : ""}
+      <div class="reply-foot">${likeBtn("like", post.id, post.likes)}</div>
       <small>— ${esc(post.authorName)} · ${formatDate(post)}</small>
     </div>`;
 
@@ -428,23 +536,61 @@ function renderThread() {
     return;
   }
 
-  box.innerHTML = replies.map((r) => `
-    <div class="reply ${r.authorId === currentUser.uid ? "mine" : ""}">
-      <div class="reply-head">
-        <strong>${esc(r.authorName)}</strong>
-        <small>${formatDate(r)}</small>
-        ${canDelete(r) ? `<button class="reply-delete" data-id="${r.id}" title="Delete reply">🗑️</button>` : ""}
-      </div>
-      ${r.image ? `<img class="reply-img" src="${esc(r.image)}" alt="Attached image" />` : ""}
-      ${r.text ? `<p>${esc(r.text)}</p>` : ""}
-    </div>`).join("");
+  box.innerHTML = replies.map((r) => {
+    const author = userById(r.authorId) || { name: r.authorName };
+    return `
+      <div class="reply ${r.authorId === currentUser.uid ? "mine" : ""}">
+        <div class="reply-head">
+          <span class="author">${avatarHTML(author, "xs")}<strong>${esc(r.authorName)}</strong></span>
+          <small>${formatDate(r)}</small>
+          ${canDelete(r) ? `<button class="reply-delete" data-id="${r.id}" title="Delete reply">🗑️</button>` : ""}
+        </div>
+        ${r.image ? `<img class="reply-img" src="${esc(r.image)}" alt="Attached image" />` : ""}
+        ${r.text ? `<p>${esc(r.text)}</p>` : ""}
+        <div class="reply-foot">${likeBtn("rlike", r.id, r.likes)}</div>
+      </div>`;
+  }).join("");
 
   box.scrollTop = box.scrollHeight;
 }
 
 $("thread-close").addEventListener("click", closeThread);
-$("thread-modal").addEventListener("click", (e) => {
-  if (e.target.id === "thread-modal") closeThread();
+
+// One handler for everything inside the thread popup
+$("thread-modal").addEventListener("click", async (e) => {
+  if (e.target.id === "thread-modal") {
+    closeThread();
+    return;
+  }
+  if (!threadPostId) return;
+
+  // Like the original sticky note
+  const likePost = e.target.closest("[data-like]");
+  if (likePost) {
+    const post = posts.find((p) => p.id === threadPostId);
+    if (post) await toggleLike(doc(db, "posts", post.id), post.likes);
+    return;
+  }
+
+  // Like a reply
+  const likeReply = e.target.closest("[data-rlike]");
+  if (likeReply) {
+    const r = replies.find((x) => x.id === likeReply.dataset.rlike);
+    if (r) await toggleLike(doc(db, "posts", threadPostId, "replies", r.id), r.likes);
+    return;
+  }
+
+  // Delete a reply
+  const del = e.target.closest(".reply-delete");
+  if (del) {
+    if (!confirm("Delete this reply?")) return;
+    try {
+      await deleteDoc(doc(db, "posts", threadPostId, "replies", del.dataset.id));
+      await updateDoc(doc(db, "posts", threadPostId), { replyCount: increment(-1) });
+    } catch (err) {
+      alert("Could not delete: " + err.message);
+    }
+  }
 });
 
 // Reply image
@@ -497,17 +643,55 @@ $("reply-form").addEventListener("submit", async (e) => {
   }
 });
 
-// Delete a reply
-$("thread-replies").addEventListener("click", async (e) => {
-  const btn = e.target.closest(".reply-delete");
-  if (!btn || !threadPostId) return;
-  if (!confirm("Delete this reply?")) return;
+// ================= PROFILE: PICTURE & BANNER =================
+function renderProfilePreview() {
+  const color = $("profile-color").value || "#ffd6e7";
+  const preview = {
+    name: $("profile-name").value.trim() || profile?.name,
+    photo: draftPhoto,
+    avatarColor: color
+  };
+  $("avatar-preview").innerHTML = avatarHTML(preview, "lg");
+  $("banner-preview").style.background = draftBanner
+    ? `center / cover no-repeat url("${draftBanner}")`
+    : color;
+}
+
+$("profile-name").addEventListener("input", renderProfilePreview);
+$("profile-color").addEventListener("input", renderProfilePreview);
+
+$("photo-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
   try {
-    await deleteDoc(doc(db, "posts", threadPostId, "replies", btn.dataset.id));
-    await updateDoc(doc(db, "posts", threadPostId), { replyCount: increment(-1) });
+    draftPhoto = await processImage(file, 1, 1, 256, MAX_AVATAR_CHARS);
+    renderProfilePreview();
   } catch (err) {
-    alert("Could not delete: " + err.message);
+    alert(err.message);
   }
+  e.target.value = "";
+});
+
+$("banner-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    draftBanner = await processImage(file, 4, 1, 1000, MAX_BANNER_CHARS);
+    renderProfilePreview();
+  } catch (err) {
+    alert(err.message);
+  }
+  e.target.value = "";
+});
+
+$("photo-remove").addEventListener("click", () => {
+  draftPhoto = "";
+  renderProfilePreview();
+});
+
+$("banner-remove").addEventListener("click", () => {
+  draftBanner = "";
+  renderProfilePreview();
 });
 
 // ================= PROFILE SAVE =================
@@ -521,7 +705,9 @@ $("profile-form").addEventListener("submit", async (e) => {
       name,
       subject: $("profile-subject").value.trim(),
       bio: $("profile-bio").value.trim(),
-      avatarColor: $("profile-color").value
+      avatarColor: $("profile-color").value,
+      photo: draftPhoto,
+      banner: draftBanner
     });
     await updateProfile(currentUser, { displayName: name });
     status.style.color = "green";
@@ -538,28 +724,32 @@ function renderRoster() {
   const sorted = [...allUsers].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   $("roster").innerHTML = sorted.map((u) => `
     <div class="card roster-card" data-id="${u.id}">
-      <div class="avatar" style="background:${esc(u.avatarColor || "#ddd")}">${esc(initials(u.name))}</div>
-      <strong>${esc(u.name || "Unnamed")}</strong><br>
-      ${u.role === "teacher" ? `<span class="badge">Teacher</span>` : ""}
-      <p class="muted">${esc(u.subject || "No subject yet")}</p>
+      <div class="roster-banner" style="${esc(bannerCss(u))}"></div>
+      <div class="roster-body">
+        ${avatarHTML(u, "lg")}
+        <strong>${esc(u.name || "Unnamed")}</strong><br>
+        ${u.role === "teacher" ? `<span class="badge">Teacher</span>` : ""}
+        <p class="muted">${esc(u.subject || "No subject yet")}</p>
+      </div>
     </div>`).join("");
 }
 
 $("roster").addEventListener("click", (e) => {
   const card = e.target.closest(".roster-card");
   if (!card) return;
-  const u = allUsers.find((x) => x.id === card.dataset.id);
+  const u = userById(card.dataset.id);
   if (!u) return;
 
   $("modal-content").innerHTML = `
-    <div class="avatar" style="background:${esc(u.avatarColor || "#ddd")}; margin: 0 auto 12px;">
-      ${esc(initials(u.name))}
-    </div>
-    <h2>${esc(u.name || "Unnamed")}</h2>
-    ${u.role === "teacher" ? `<span class="badge">Teacher</span>` : ""}
-    <p><strong>Subject:</strong> ${esc(u.subject || "—")}</p>
-    <p>${esc(u.bio || "No bio yet.")}</p>
-    <button class="btn primary" id="close-modal" style="margin-top:16px;">Close</button>`;
+    <div class="modal-banner" style="${esc(bannerCss(u))}"></div>
+    <div class="modal-body">
+      ${avatarHTML(u, "lg")}
+      <h2>${esc(u.name || "Unnamed")}</h2>
+      ${u.role === "teacher" ? `<span class="badge">Teacher</span>` : ""}
+      <p><strong>Subject:</strong> ${esc(u.subject || "—")}</p>
+      <p>${esc(u.bio || "No bio yet.")}</p>
+      <button class="btn primary" id="close-modal" style="margin-top:16px;">Close</button>
+    </div>`;
   $("modal").classList.remove("hidden");
 });
 
