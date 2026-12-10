@@ -11,12 +11,13 @@ import {
 
 // ================= 🔧 PASTE YOUR EXISTING firebaseConfig HERE =================
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBd-ZKb3epdrx1Xzg5SsnmsKwPZ4u9JjWY",
+  authDomain: "classboard-e3556.firebaseapp.com",
+  projectId: "classboard-e3556",
+  storageBucket: "classboard-e3556.firebasestorage.app",
+  messagingSenderId: "200052302977",
+  appId: "1:200052302977:web:00e7c9e938e8db14509980",
+  measurementId: "G-ELGJ7H7R0Z"
 };
 // ==============================================================================
 
