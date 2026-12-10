@@ -45,10 +45,10 @@
         <button class="tab" data-tab="roster">Roster</button>
       </nav>
       <div class="user-info">
-  <a href="https://dognota44-sudo.github.io/classChat/" class="btn small chat-link">💬 Open ClassChat</a>
-  <span id="user-badge"></span>
-  <button id="logout-btn" class="btn small">Log out</button>
-</div>
+        <a href="https://your-username.github.io/classchat/" class="btn small chat-link">💬 Open ClassChat</a>
+        <div id="user-badge" class="user-badge"></div>
+        <button id="logout-btn" class="btn small">Log out</button>
+      </div>
     </header>
 
     <main>
@@ -76,21 +76,39 @@
       <!-- PROFILE -->
       <div id="tab-profile" class="tab-panel hidden">
         <form id="profile-form" class="card profile-form">
-          <h2>My Profile</h2>
-          <label>Full name
-            <input type="text" id="profile-name" required />
-          </label>
-          <label>Favorite subject / class
-            <input type="text" id="profile-subject" maxlength="60" />
-          </label>
-          <label>Bio
-            <textarea id="profile-bio" rows="4" maxlength="300"></textarea>
-          </label>
-          <label>Avatar color
-            <input type="color" id="profile-color" value="#ffd6e7" />
-          </label>
-          <button type="submit" class="btn primary">Save profile</button>
-          <p id="profile-status"></p>
+          <div id="banner-preview" class="profile-banner"></div>
+
+          <div class="profile-body">
+            <div class="profile-head">
+              <div id="avatar-preview"></div>
+              <div class="upload-row">
+                <label class="btn small attach-btn">📷 Change photo
+                  <input type="file" id="photo-input" accept="image/*" hidden />
+                </label>
+                <button type="button" class="btn small" id="photo-remove">Remove</button>
+                <label class="btn small attach-btn">🖼️ Change banner
+                  <input type="file" id="banner-input" accept="image/*" hidden />
+                </label>
+                <button type="button" class="btn small" id="banner-remove">Remove</button>
+              </div>
+            </div>
+
+            <h2>My Profile</h2>
+            <label>Full name
+              <input type="text" id="profile-name" required />
+            </label>
+            <label>Favorite subject / class
+              <input type="text" id="profile-subject" maxlength="60" />
+            </label>
+            <label>Bio
+              <textarea id="profile-bio" rows="4" maxlength="300"></textarea>
+            </label>
+            <label>Avatar color (shown when there's no photo)
+              <input type="color" id="profile-color" value="#ffd6e7" />
+            </label>
+            <button type="submit" class="btn primary">Save profile</button>
+            <p id="profile-status"></p>
+          </div>
         </form>
       </div>
 
@@ -102,7 +120,7 @@
 
     <!-- Profile popup -->
     <div id="modal" class="modal hidden">
-      <div class="modal-card" id="modal-content"></div>
+      <div class="modal-card profile-modal" id="modal-content"></div>
     </div>
 
     <!-- Thread popup (replies to a sticky note) -->
