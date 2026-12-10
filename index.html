@@ -54,11 +54,16 @@
       <!-- CLASSBOARD -->
       <div id="tab-board" class="tab-panel">
         <div class="composer card">
-          <textarea id="post-text" rows="3" maxlength="500" placeholder="Write a sticky note..."></textarea>
+          <textarea id="post-text" rows="3" maxlength="500" placeholder="Write a sticky note... (or just attach an image)"></textarea>
+          <div id="post-preview" class="attach-preview"></div>
           <div class="composer-row">
             <select id="post-type">
               <option value="note">📝 Sticky note</option>
             </select>
+            <label class="btn small attach-btn" title="Attach an image">
+              📎 Image
+              <input type="file" id="post-image" accept="image/*" hidden />
+            </label>
             <div id="color-picker" class="color-picker"></div>
             <button id="post-btn" class="btn primary">Post</button>
           </div>
@@ -97,6 +102,31 @@
     <!-- Profile popup -->
     <div id="modal" class="modal hidden">
       <div class="modal-card" id="modal-content"></div>
+    </div>
+
+    <!-- Thread popup (replies to a sticky note) -->
+    <div id="thread-modal" class="modal hidden">
+      <div class="thread-card">
+        <header class="thread-header">
+          <strong>💬 Thread</strong>
+          <button id="thread-close" class="btn small">✕ Close</button>
+        </header>
+
+        <div id="thread-original"></div>
+        <div id="thread-replies" class="thread-replies"></div>
+
+        <form id="reply-form" class="reply-form">
+          <div id="reply-preview" class="attach-preview"></div>
+          <div class="reply-row">
+            <textarea id="reply-text" rows="2" maxlength="500" placeholder="Write a reply..."></textarea>
+            <label class="btn small attach-btn" title="Attach an image">
+              📎
+              <input type="file" id="reply-image" accept="image/*" hidden />
+            </label>
+            <button type="submit" id="reply-send" class="btn primary">Send</button>
+          </div>
+        </form>
+      </div>
     </div>
   </section>
 
